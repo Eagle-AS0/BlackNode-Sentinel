@@ -25,7 +25,7 @@ Edit `.env` with your settings:
 ```env
 NODE_ENV=production
 JWT_SECRET=your_secure_random_secret_here
-MONGODB_PASSWORD=your_secure_db_password
+# (database credentials live inside MONGODB_URI / MONGO_INITDB_ROOT_PASSWORD for Compose)
 CORS_ORIGIN=https://yourdomain.com
 ```
 
@@ -195,17 +195,19 @@ bash deployment/monitor.sh
 # Backend
 BACKEND_PORT=5004
 NODE_ENV=production
-JWT_SECRET=your_random_secret_key_min_32_chars
-MONGODB_URI=mongodb://user:pass@host:27017/db
-MONGODB_PASSWORD=secure_password
+JWT_SECRET=<generate: openssl rand -base64 48>  # >=32 chars, mandatory in production
+MONGODB_URI=mongodb://<user>:<pass>@<host>:27017/<db>?authSource=admin
+CORS_ORIGIN=https://yourdomain.com
 
-# ML Engine
+# ML Engine (optional; port fixed 8000 by the service/Dockerfile)
 ML_ENGINE_URL=http://ml-engine:8000
-ML_ENGINE_PORT=8000
+ML_ENGINE_SHARED_SECRET=<same value on backend + ml-engine>
+ENABLE_ML_DETECTION=false
 
-# Frontend
-FRONTEND_PORT=3000
-REACT_APP_API_URL=https://yourdomain.com/api
+# Frontend (build-time)
+REACT_APP_API_URL=/api
+# Docker Compose port mapping only:
+FRONTEND_EXTERNAL_PORT=3000
 
 # Security
 CORS_ORIGIN=https://yourdomain.com
@@ -362,7 +364,7 @@ db.securityevents.createIndex({ "createdAt": -1 })
 
 ## Security Checklist
 
-- [ ] Change default passwords
+- [ ] Use generated secrets (no default credentials exist; first account is created via /register or ADMIN_PASSWORD seeding)
 - [ ] Enable HTTPS/SSL
 - [ ] Setup firewall rules
 - [ ] Configure rate limiting
