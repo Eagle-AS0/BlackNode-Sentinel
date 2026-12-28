@@ -11,6 +11,8 @@ const links = [
   { to: '/events', label: 'EVENTS', abbr: 'E' },
   { to: '/threat-intel', label: 'THREAT INTEL', abbr: 'T' },
   { to: '/network', label: 'NETWORK', abbr: 'N' },
+  { to: '/reports', label: 'REPORTS', abbr: 'R' },
+  { to: '/profile', label: 'PROFILE', abbr: 'P' },
   { to: '/settings', label: 'SETTINGS', abbr: 'S' },
 ];
 
@@ -19,10 +21,7 @@ export default function Navbar() {
   const navigate = useNavigate();
   const { logout, user } = useAuth();
 
-  const handleLogout = () => {
-    logout();
-    navigate('/login');
-  };
+  const handleLogout = async () => { await logout(); navigate('/login'); };
 
   return (
     <div style={{
@@ -90,7 +89,7 @@ export default function Navbar() {
       <div style={{ padding: '12px 16px', borderTop: '1px solid #1e293b' }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 10 }}>
           <span style={{ width: 6, height: 6, borderRadius: '50%', background: '#10b981', boxShadow: '0 0 8px #10b981' }} />
-          <span style={{ fontSize: 10, color: '#64748b', fontFamily: 'JetBrains Mono, monospace', letterSpacing: '0.05em' }}>SYSTEM OPERATIONAL</span>
+          <span style={{ fontSize: 10, color: '#64748b', fontFamily: 'JetBrains Mono, monospace', letterSpacing: '0.05em' }}>SESSION ACTIVE</span>
         </div>
         {user && (
           <div style={{ fontSize: 10, color: '#475569', fontFamily: 'JetBrains Mono, monospace', marginBottom: 8, letterSpacing: '0.05em' }}>

@@ -31,7 +31,9 @@ const securityEventSchema = new mongoose.Schema(
     payload: {
       parameter: String,
       value: String,
+      responseSnippet: { type: String, maxlength: 500 },
     },
+    metadata: { type: mongoose.Schema.Types.Mixed },
     mlScore: {
       type: Number,
       min: 0,

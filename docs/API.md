@@ -1,315 +1,183 @@
-# BlackNode Sentinel - API Documentation
+# API Reference
 
-## Base URL
-```
-http://localhost:5000/api
-```
+Verified against `backend/src/routes/*`, controllers, and services. Base URL:
+`http://localhost:5004/api` (Docker: `http://localhost:3000/api` via nginx proxy).
+
+**Auth:** `Authorization: Bearer <accessToken>` (15-min JWT). Sessions also set an
+httpOnly `bn_refresh` cookie; `POST /auth/refresh` rotates it. Authorization always
+loads the current user (incl. `role`/`isActive`) from MongoDB.
+
+**Errors:** `{ "success": false, "message": "...", "code"?: "...", "details"?: "..." }`
+— 400 validation/cast, 401 unauthenticated, 403 insufficient role, 404 not found
+(including cross-tenant IDs), 409 conflict, 429 rate-limited/locked, 500 generic
+(internal messages are never leaked).
+
+**Rate limits:** general `/api/` 300 req / 15 min per IP (`RATE_LIMIT_*`),
+auth endpoints 30 / 15 min per IP (`AUTH_RATE_LIMIT_*`) plus per-account login lockout
+(5 failures → 15 min), agent ingest per-key quota (`AGENT_INGEST_MAX_PER_MIN`, default 6000/min).
+Body limit 2 MB. Pagination `page`/`limit` are clamped (`limit` ≤ 100).
+
+---
 
 ## Authentication
-All protected endpoints require JWT token in the Authorization header:
+
+### POST /auth/register — public
+Creates user + personal organization; sets refresh cookie.
+```json
+// request
+{"username":"alice","email":"a@example.com","password":"CorrectHorse9x","firstName":"A","lastName":"L"}
+// 201 response
+{"success":true,"message":"User registered successfully","data":{"user":{"id":"…","username":"alice","email":"a@example.com","role":"user","organization":"…"},"token":"<accessToken>","accessToken":"<accessToken>"}}
 ```
-Authorization: Bearer <token>
+Errors: 400 validation (password ≥12 chars, letters+numbers), 409 `USER_EXISTS`, 429 auth limiter.
+
+### POST /auth/login — public, throttled
+```json
+{"email":"a@example.com","password":"CorrectHorse9x"}
+// 200 → {success, message:"Login successful", data:{user, token, accessToken}} + Set-Cookie bn_refresh
+```
+Errors: 401 `Invalid credentials` (generic), 429 `LOGIN_LOCKED` after 5 failures for 15 min.
+
+### POST /auth/refresh — refresh cookie (or `{refreshToken}` body)
+Rotates the session; reuse of a rotated token revokes the family. → 200 `{user, accessToken}` + new cookie. Errors: 401.
+
+### POST /auth/logout — refresh cookie
+Revokes the session server-side, clears cookie. → `{success:true,message:"Logged out"}`
+
+### GET /auth/profile — auth
+→ `{id, username, email, firstName, lastName, role, organization:{id,name,settings}|id}`
+
+### POST /auth/forgot-password — public
+Always generic 200 (no account enumeration). Non-production responses include
+`data.devResetToken` for local testing; production delivery requires SMTP (see TROUBLESHOOTING).
+
+### POST /auth/reset-password — public
+`{token,password}` → updates password (policy-checked) and revokes **all** sessions. Errors: 400 validation, 401 invalid/expired token.
+
+---
+
+## Organizations (auth, your organization only)
+
+| Endpoint | Description |
+|---|---|
+| `GET /organizations/settings` | `{id,name,description,website,settings,hasApiKey}` |
+| `PUT /organizations/settings` | Body (strict): `{name?,description?,website?,settings?{enableRealTimeAlerts?,enableMLDetection?,alertThreshold? 0–1,eventRetentionDays? 1–3650}}` |
+| `POST /organizations/api-key/rotate` | → `{apiKey}` shown **once** (SHA-256 stored) |
+| `GET /organizations/members` | Users in your org: `{username,email,role,isActive,lastLogin,createdAt}` |
+
+---
+
+## Applications (auth, org-scoped)
+
+| Endpoint | AuthZ | Body / params | Response |
+|---|---|---|---|
+| `POST /applications` | any member | strict allowlist `{name*,url?(http/https),description?,language?(enum),framework?,environment?(enum),status?(enum),isMonitoring?}` | 201 app incl. `agentKey` **once** |
+| `GET /applications?page&limit` | any | limit ≤100 | `{data:[…agentKeyMasked…], pagination}` |
+| `GET /applications/:id` | owner org | — | app or 404 |
+| `PUT /applications/:id` | owner org | allowlisted fields only (`organization`, `agentKeyHash` are **not** writable — sending them is a 400) | updated app |
+| `DELETE /applications/:id` | owner org | — | `{message:"Application deleted successfully"}` |
+| `POST /applications/:id/rotate-agent-key` | owner org | — | app incl. new `agentKey` once |
+| `POST /applications/:id/revoke-agent-key` | owner org | — | app with unusable key, `status:inactive` |
+
+Example create:
+```bash
+curl -X POST localhost:5004/api/applications -H "Authorization: Bearer $TOKEN" \
+  -H 'Content-Type: application/json' \
+  -d '{"name":"Storefront","url":"https://shop.example.com","environment":"production","language":"javascript","framework":"express"}'
 ```
 
 ---
 
-## Authentication Endpoints
+## Monitoring / agent ingest (agent-key auth)
 
-### Register User
-**POST** `/auth/register`
+Agent credentials are presented as a **string**; the backend looks up its SHA-256
+against `agentKeyHash`. Non-string values (e.g. `{"$ne":null}`) are rejected with 400.
 
-**Request Body:**
-```json
-{
-  "username": "john_doe",
-  "email": "john@example.com",
-  "password": "securepass123",
-  "firstName": "John",
-  "lastName": "Doe"
-}
-```
+| Endpoint | Body | Response |
+|---|---|---|
+| `POST /monitor/ingest` | `{agentKey, request:{ip,method,url,path,query,headers,userAgent,body…}}` | `{data:{eventsCreated, threats:[{type,severity}]}}` |
+| `POST /monitor/batch` | `{agentKey, requests:[…]}` (1–100) | `{message:"Processed N requests — M events"}` |
+| `GET /monitor/health/:appKey` | — (key in path) | `{data:{appName, eventsLast24h, lastSeenAt}}` or 404 |
 
-**Response (201):**
-```json
-{
-  "success": true,
-  "message": "User registered successfully",
-  "data": {
-    "user": {
-      "id": "507f1f77bcf86cd799439011",
-      "username": "john_doe",
-      "email": "john@example.com",
-      "role": "user"
-    },
-    "token": "eyJhbGc..."
-  }
-}
-```
+Errors: 400 validation, 404 unknown key, 429 per-key quota.
 
 ---
 
-### Login User
-**POST** `/auth/login`
+## Security events (auth, org-scoped)
 
-**Request Body:**
-```json
-{
-  "email": "john@example.com",
-  "password": "securepass123"
-}
-```
+| Endpoint | Description |
+|---|---|
+| `POST /events` | Create event. Strict body: `{applicationId*(ObjectId, must belong to your org), eventType*(enum), severity?, source?{ip,method,path,userAgent}, payload?{parameter,value,responseSnippet}, description?, blocked?, tags?}` — client `mlScore` is ignored (rejected as unknown field). Emits `security-event` to your org room. |
+| `GET /events?applicationId&severity&eventType&dateFrom&dateTo&page&limit` | Paginated list (newest first), `application` populated with `name url` |
+| `GET /events/stats/overview` | `{bySeverity:[{_id,count}], byType:[{_id,count}], total, blocked}` |
 
-**Response (200):**
-```json
-{
-  "success": true,
-  "message": "Login successful",
-  "data": {
-    "user": {...},
-    "token": "eyJhbGc..."
-  }
-}
-```
+Enums: `eventType ∈ sql_injection|xss|path_traversal|command_injection|brute_force|ddos|port_scan|malware|suspicious|anomaly`;
+`severity ∈ critical|high|medium|low|info`.
 
 ---
 
-### Get Profile
-**GET** `/auth/profile`
+## Scanner (auth, owner org only)
 
-**Headers:** `Authorization: Bearer <token>`
-
-**Response (200):**
+### POST /scan/:appId
+Runs technology/header/SSL/path/SQLi/XSS/command-injection/info-disclosure phases against
+the application's stored URL and persists findings as security events.
+Guards: target must be **public** http(s) on ports 80/443/8080/8443 (private, loopback,
+link-local and cloud-metadata addresses are rejected with 400 `SSRF_BLOCKED`); credentials
+in URLs rejected; TLS certificates verified; per-request timeouts; response bodies capped.
 ```json
-{
-  "success": true,
-  "data": {
-    "id": "507f1f77bcf86cd799439011",
-    "username": "john_doe",
-    "email": "john@example.com",
-    "role": "user",
-    "organization": {...}
-  }
-}
+// 200
+{"success":true,"message":"Scan complete — 2 threats found","data":{"url":"…","technology":"…","totalTests":12,"threatsFound":2,"blocked":1,"riskLevel":"high","findings":[…]}}
 ```
+Errors: 400 no URL / SSRF-blocked target, 404 application (incl. cross-tenant).
 
----
+## Network monitoring (auth, owner org only)
 
-## Application Endpoints
+All take `:appId` of an application **your organization owns** (arbitrary-host variants were removed).
 
-### Create Application
-**POST** `/applications`
+| Endpoint | Returns |
+|---|---|
+| `GET /network/scan/:appId` | `{domain, dns, ssl, http, ports, timestamp}` (parallel checks) |
+| `GET /network/dns/:appId` | A/AAAA/MX/NS/TXT (TXT ≤5, joined) |
+| `GET /network/ssl/:appId` | subject/issuer/validity/days-to-expiry/protocol — certificate verified |
+| `GET /network/ports/:appId` | Authorized subset: 80/443 `open|closed|filtered` mapping |
 
-**Headers:** `Authorization: Bearer <token>`
+## Threat intelligence (auth)
 
-**Request Body:**
-```json
-{
-  "name": "My Web App",
-  "description": "Production web application",
-  "url": "https://myapp.com",
-  "language": "javascript",
-  "framework": "express",
-  "environment": "production"
-}
-```
+| Endpoint | Description |
+|---|---|
+| `GET /threat-intel/cves` | Fetch live NVD CVEs (last 24h, ≤20), upsert cache; falls back to last fetched list on upstream failure |
+| `GET /threat-intel/pulses` | Fetch live OTX pulses (≤20, optional `OTX_API_KEY` header), upsert cache |
+| `GET /threat-intel/feed` | Cached `{cves, pulses, recentIntel, stats}` from MongoDB |
+| `GET /threat-intel/geo/:ip` | ip-api.com geolocation (1h in-memory cache + Mongo); `:ip` must match `[0-9a-fA-F.:]+` |
 
-**Response (201):**
-```json
-{
-  "success": true,
-  "message": "Application created successfully",
-  "data": {
-    "id": "507f1f77bcf86cd799439012",
-    "name": "My Web App",
-    "agentKey": "uuid-v4-string",
-    "status": "inactive"
-  }
-}
-```
+A background poller refreshes CVEs/pulses every 60s and emits `threat-intel-update`
+only to authenticated socket clients. Optional keys: `NVD_API_KEY`, `OTX_API_KEY`.
 
----
+## Reports (auth)
 
-### List Applications
-**GET** `/applications?page=1&limit=10`
+| Endpoint | Description |
+|---|---|
+| `GET /reports/summary` | `{applications, total, blocked, bySeverity, byType, generatedAt}` |
+| `GET /reports/export.csv?limit=` | CSV download of latest events (limit ≤1000, default 1000 by pagination clamp: pass an explicit smaller limit to reduce) |
 
-**Headers:** `Authorization: Bearer <token>`
+PDF export is **not implemented** (documented limitation).
 
-**Response (200):**
-```json
-{
-  "success": true,
-  "data": [...],
-  "pagination": {
-    "page": 1,
-    "limit": 10,
-    "total": 25,
-    "pages": 3
-  }
-}
-```
+## Settings & administration
 
----
+There is no separate admin API surface: organization settings live under
+`/organizations/*` (above), per-user settings are the profile fields, and detection
+configuration is deployment env (`ENABLE_ML_DETECTION`, thresholds in code). System
+health: `GET /health` → `{status: OK|DEGRADED, timestamp, wsClients}` (DB-backed status).
 
-### Get Application
-**GET** `/applications/:id`
+## Socket.IO events
 
-**Response (200):**
-```json
-{
-  "success": true,
-  "data": {...}
-}
-```
+Connect: `io(origin, { auth: { token } })`. The server verifies the access token,
+loads the user, and joins room `org:<organizationId>`. Unauthenticated handshakes are rejected.
 
----
+| Event | Direction | Payload |
+|---|---|---|
+| `security-event` | server → org room | `{type:"created",event}` · `{type:"created-batch",count,applicationId}` · `{type:"scan-complete",applicationId,threatsFound}` |
+| `threat-intel-update` | server → all authenticated | `{type:"feed_update",data:{cves,pulses,timestamp},timestamp}` |
 
-### Update Application
-**PUT** `/applications/:id`
-
-**Request Body:**
-```json
-{
-  "name": "Updated Name",
-  "environment": "production",
-  "isMonitoring": true
-}
-```
-
----
-
-### Delete Application
-**DELETE** `/applications/:id`
-
----
-
-## Event Endpoints
-
-### Create Event
-**POST** `/events`
-
-**Headers:** `Authorization: Bearer <token>`
-
-**Request Body:**
-```json
-{
-  "applicationId": "507f1f77bcf86cd799439012",
-  "eventType": "sql_injection",
-  "severity": "high",
-  "source": {
-    "ip": "192.168.1.1",
-    "method": "GET",
-    "path": "/api/users",
-    "userAgent": "Mozilla/5.0..."
-  },
-  "payload": {
-    "parameter": "id",
-    "value": "1' OR '1'='1"
-  },
-  "blocked": true
-}
-```
-
----
-
-### List Events
-**GET** `/events?page=1&limit=10&severity=critical&applicationId=xxx`
-
-**Query Parameters:**
-- `page` - Page number (default: 1)
-- `limit` - Items per page (default: 10)
-- `severity` - critical|high|medium|low|info
-- `eventType` - Event type filter
-- `applicationId` - Filter by application
-- `dateFrom` - Start date (ISO 8601)
-- `dateTo` - End date (ISO 8601)
-
-**Response (200):**
-```json
-{
-  "success": true,
-  "data": [...],
-  "pagination": {...}
-}
-```
-
----
-
-### Get Event Statistics
-**GET** `/events/stats/overview`
-
-**Response (200):**
-```json
-{
-  "success": true,
-  "data": {
-    "total": [{count: 150}],
-    "bySeverity": [
-      {_id: "critical", count: 10},
-      {_id: "high", count: 25}
-    ],
-    "byType": [
-      {_id: "sql_injection", count: 45},
-      {_id: "xss", count: 30}
-    ],
-    "blocked": [{count: 95}]
-  }
-}
-```
-
----
-
-## Error Responses
-
-### 401 Unauthorized
-```json
-{
-  "success": false,
-  "message": "Invalid token"
-}
-```
-
-### 400 Bad Request
-```json
-{
-  "success": false,
-  "message": "Validation error message"
-}
-```
-
-### 404 Not Found
-```json
-{
-  "success": false,
-  "message": "Resource not found"
-}
-```
-
-### 500 Server Error
-```json
-{
-  "success": false,
-  "message": "Internal server error"
-}
-```
-
----
-
-## Rate Limiting
-
-- **Window:** 15 minutes
-- **Limit:** 100 requests per window
-- **Response Header:** `X-RateLimit-*`
-
----
-
-## Status Codes
-
-| Code | Meaning |
-|------|---------|
-| 200 | OK |
-| 201 | Created |
-| 400 | Bad Request |
-| 401 | Unauthorized |
-| 404 | Not Found |
-| 500 | Server Error |
-
+Clients send no application events; the dashboard refetches REST data on receipt and
+polls every 30s as a realtime fallback.

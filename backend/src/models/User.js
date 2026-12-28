@@ -20,7 +20,7 @@ const userSchema = new mongoose.Schema(
     password: {
       type: String,
       required: [true, 'Password is required'],
-      minlength: 6,
+      // minlength validated on plaintext at registration; stored value is a bcrypt hash
       select: false,
     },
     firstName: {
@@ -45,6 +45,8 @@ const userSchema = new mongoose.Schema(
       default: true,
     },
     lastLogin: Date,
+    passwordResetTokenHash: { type: String, select: false },
+    passwordResetExpires: { type: Date, select: false },
   },
   { timestamps: true }
 );

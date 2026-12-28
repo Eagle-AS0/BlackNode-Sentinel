@@ -1,96 +1,83 @@
-# BlackNode Agent
+# BlackNode Agent (`blacknode-agent`)
 
-Drop-in Express middleware for **Runtime Application Protection**. Inspects every HTTP request for threats and sends data to BlackNode Sentinel for real-time monitoring.
+Drop-in Express middleware for runtime application protection. It inspects requests
+**before your handlers run**, blocks high-confidence attacks in the same request, and
+batches redacted telemetry to the BlackNode Sentinel backend with retry/backoff.
+Zero runtime dependencies. Requires Node.js ≥18 and (optionally) Express ≥4 as a peer.
 
-## What It Detects
-
-| Threat | Detection Method | Auto-Block |
-|--------|-----------------|------------|
-| SQL Injection | Pattern matching on params, body, URL | ✅ |
-| XSS | Script tags, event handlers, JavaScript URIs | ✅ |
-| Path Traversal | `../`, `%2e%2e`, `/etc/passwd` | ✅ |
-| Command Injection | Shell commands, pipe operators | ✅ |
-| Brute Force | IP request frequency tracking | ✅ |
-| Port Scan | Unique path tracking per IP | ✅ |
-| DDoS | Request rate monitoring | ✅ |
-| Suspicious User-Agents | Known scanner tools | ✅ |
-
-## Quick Start
-
+## Install
 ```bash
 npm install blacknode-agent
+# from this repository instead:
+npm install ./agent
 ```
 
+## Quick start
 ```javascript
 const express = require('express');
 const BlackNodeAgent = require('blacknode-agent');
 
 const app = express();
+app.use(express.json()); // BEFORE the agent — bodies can only be inspected if parsed first
 
 const agent = new BlackNodeAgent({
-  serverUrl: 'https://your-sentinel-server.com/api',
-  agentKey:  'your-agent-key-from-dashboard',
+  serverUrl: 'https://your-sentinel-server.com/api', // agent posts to /api/monitor/batch on this origin
+  agentKey:  'bn_…',                                  // from Dashboard → Applications (shown once)
   appUrl:    'https://your-app.com',
+  mode: 'block',                                     // 'block' (default) or 'monitor'
 });
-
 app.use(agent.middleware());
-
-app.get('/', (req, res) => {
-  res.send('Hello World!');
-});
-
-app.listen(3000);
 ```
+
+Verify: `curl 'http://localhost:3000/search?q=%27%20OR%20%271%27%3D%271'` returns
+`403 {"error":"Blocked by BlackNode Sentinel",…}` in block mode and creates an event
+on the dashboard. Every verdict is also observable via `agent.getStats()`.
+
+## What it detects locally
+| Threat | Local verdict type | Default score |
+|---|---|---|
+| SQL injection (tautology, UNION SELECT, stacked statements) | `sql_injection` | 0.90–0.95 |
+| XSS (script tags, event handlers, `javascript:`) | `xss` | 0.85–0.90 |
+| Path traversal (`../`, `%2e%2e`, backslash) | `path_traversal` | 0.80 |
+| Command injection (`;cat`, pipes, substitutions) | `command_injection` | 0.90 |
+
+The backend re-analyzes everything (plus scanner user-agents, secret exposure, and
+server-measured brute-force/DDoS/path-enumeration windows) — see
+[`../docs/RASP_AGENT.md`](../docs/RASP_AGENT.md).
 
 ## Configuration
-
 | Option | Default | Description |
-|--------|---------|-------------|
-| `serverUrl` | `http://localhost:5004/api` | BlackNode Sentinel API URL |
-| `agentKey` | — | Your app's monitoring key (from dashboard) |
-| `appUrl` | `''` | Your app's public URL |
-| `timeout` | `5000` | Timeout for sending events (ms) |
-| `batchSize` | `20` | Batch size before flushing to server |
-| `flushInterval` | `10000` | Max time between flushes (ms) |
-| `blockThreshold` | `0.7` | ML score threshold for auto-blocking |
-| `enabled` | `true` | Enable/disable monitoring |
+|---|---|---|
+| `serverUrl` | `http://localhost:5004/api` | Backend base URL (must parse as a URL, else construction throws) |
+| `agentKey` | — | Application agent key (`bn_…`); env `BLACKNODE_AGENT_KEY` |
+| `appUrl` | `''` | Public URL of your app (informational) |
+| `mode` | `'block'` | `'monitor'` observes/logs verdicts but never blocks |
+| `blockThreshold` | `0.7` | Local score at/above which block mode responds 403 |
+| `timeout` | `5000` | Per-flush HTTP timeout (ms) |
+| `batchSize` / `flushInterval` | `20` / `10000` | Flush at N queued items or every N ms |
+| `maxQueue` | `1000` | Bounded queue; oldest dropped **and counted** when full |
+| `maxRetries` | `5` | Flush retries with exponential backoff before a loud drop |
+| `enabled` | `true` | Set `false` to bypass entirely |
 
-## Environment Variables
+Env equivalents: `BLACKNODE_SERVER_URL`, `BLACKNODE_AGENT_KEY`.
 
-```bash
-BLACKNODE_SERVER_URL=https://your-sentinel-server.com/api
-BLACKNODE_AGENT_KEY=your-agent-key
-```
-
-## Non-Express Usage
-
+## Non-Express usage
 ```javascript
 const agent = new BlackNodeAgent({ serverUrl, agentKey });
+const verdict = agent.analyze({ ip: req.ip, method: req.method, url: req.url, query: req.query, body: req.body, userAgent: req.headers['user-agent'] });
+if (verdict && verdict.score >= 0.7) return res.status(403).send('Blocked');
+```
+`analyze()` buffers telemetry and returns the local verdict **without** blocking for you.
 
-// For any framework — manually send requests for analysis
-const result = agent.analyze({
-  ip: req.ip,
-  method: req.method,
-  url: req.url,
-  userAgent: req.headers['user-agent'],
-  body: req.body,
-  query: req.query,
-});
+## Reliability & lifecycle
+- Decisions happen before `next()` — blocked requests never reach your handler; legitimate responses are never intercepted (no `res.end` monkey-patching).
+- Telemetry hooks the response `finish` event passively; secret-looking fields (`password`, `token`, `secret`, `authorization`, `cookie`, `api-key`, … — recursively) are replaced with `[REDACTED]` before buffering.
+- Flush failures retry with exponential backoff + jitter; after `maxRetries` the batch is dropped with an error log. Counters: `agent.getStats()` → `{sent, dropped, blocked, retries, flushes, queued, trackedIps, mode, version}`.
+- Call `agent.destroy()` on shutdown to clear timers and attempt a final flush.
 
-if (result && result.score > 0.7) {
-  return res.status(403).send('Blocked');
-}
+## Tests
+```bash
+npm test   # node --test: pass-through, pre-handler block, monitor mode, redaction, retry, bounded queue
 ```
 
-## How It Works
-
-1. Every HTTP request passes through the middleware
-2. Request data is analyzed locally for instant threat detection
-3. High-scoring threats (≥0.7) are auto-blocked (403)
-4. All request data is batched and sent to BlackNode Sentinel server
-5. BlackNode stores events, updates dashboard in real-time
-6. Dashboard shows live threat stats, severity breakdown, recent events
-
-## License
-
-MIT
+Main documentation: [`../README.md`](../README.md) · [`../docs/RASP_AGENT.md`](../docs/RASP_AGENT.md) · [`../docs/ARCHITECTURE.md`](../docs/ARCHITECTURE.md).

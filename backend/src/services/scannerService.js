@@ -2,6 +2,7 @@ const http = require('http');
 const https = require('https');
 const { URL } = require('url');
 const tls = require('tls');
+const { assertPublicUrl } = require('../utils/urlSafety');
 
 class ScannerService {
   constructor() {
@@ -14,7 +15,7 @@ class ScannerService {
     const url = app.url;
     if (!url) throw new Error('Application has no URL');
 
-    const targetUrl = new URL(url);
+    const targetUrl = await assertPublicUrl(url);
     const findings = [];
 
     // Phase 1: Technology Fingerprinting
@@ -51,9 +52,10 @@ class ScannerService {
     const infoFindings = await this.checkInformationDisclosure(targetUrl);
     findings.push(...infoFindings);
 
-    // Classify all findings through ML engine
+    // Classify findings through ML engine only when enabled; otherwise severity heuristic.
     for (const finding of findings) {
       try {
+        if (process.env.ENABLE_ML_DETECTION !== 'true') throw new Error('ML disabled');
         const mlResult = await this.classifyWithML(finding);
         finding.threatScore = mlResult.threat_score;
         finding.confidence = mlResult.confidence;
@@ -103,10 +105,11 @@ class ScannerService {
         method,
         headers,
         timeout: this.timeout,
-        rejectUnauthorized: false,
       }, (res) => {
         let data = '';
-        res.on('data', (chunk) => { data += chunk; });
+        res.on('data', (chunk) => {
+          if (data.length < 1024 * 1024) data += chunk.toString().substring(0, 1024 * 1024 - data.length);
+        });
         res.on('end', () => resolve({
           statusCode: res.statusCode,
           headers: res.headers,
@@ -274,7 +277,6 @@ class ScannerService {
         host: targetUrl.hostname,
         port: parseInt(targetUrl.port) || 443,
         servername: targetUrl.hostname,
-        rejectUnauthorized: false,
         timeout: 8000,
       }, () => {
         const cert = socket.getPeerCertificate();
@@ -403,7 +405,6 @@ class ScannerService {
     for (const test of payloads) {
       try {
         // Test via GET parameter
-        const getUrl = new URL(test.path + `?${test.param}=${encodeURIComponent(test.value)}`, targetUrl.href);
         const res = await this.makeRequest(targetUrl, {
           path: test.path + `?${test.param}=${encodeURIComponent(test.value)}`,
         });
@@ -441,7 +442,7 @@ class ScannerService {
           }
         }
 
-        if (isVulnerable || res.statusCode === 500) {
+        if (isVulnerable) {
           findings.push({
             eventType: 'sql_injection',
             severity: confidence === 'critical' ? 'critical' : confidence === 'high' ? 'high' : 'medium',
@@ -522,7 +523,7 @@ class ScannerService {
         if (body.includes('uid=') || body.includes('www-data')) isVulnerable = true;
         if (res.statusCode === 500 && (body.includes('exec') || body.includes('command'))) isVulnerable = true;
 
-        if (isVulnerable || res.statusCode === 500) {
+        if (isVulnerable) {
           findings.push({
             eventType: 'suspicious',
             severity: 'critical',
@@ -590,7 +591,7 @@ class ScannerService {
         port: url.port,
         path: '/api/classify',
         method: 'POST',
-        headers: { 'Content-Type': 'application/json', 'Content-Length': Buffer.byteLength(payload) },
+        headers: { 'Content-Type': 'application/json', 'Content-Length': Buffer.byteLength(payload), ...(process.env.ML_ENGINE_SHARED_SECRET ? { 'X-Internal-Secret': process.env.ML_ENGINE_SHARED_SECRET } : {}) },
         timeout: 5000,
       }, (res) => {
         let data = '';

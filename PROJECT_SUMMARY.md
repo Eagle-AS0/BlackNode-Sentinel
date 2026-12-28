@@ -1,3 +1,5 @@
+> **Historical document.** Kept for provenance; descriptions of demo data/ports/features may predate the security overhaul. Prefer `README.md` and `docs/` (`MASTER_PROJECT_AUDIT.md`, `SYSTEM_ARCHITECTURE.md`, `FINAL_ENGINEERING_REPORT.md`) for the current implementation.
+
 # BlackNode Sentinel - Full Project Summary
 
 ## ✅ Project Creation Complete!
@@ -110,7 +112,7 @@ docker-compose up --build
 
 # 4. Access services
 # Frontend: http://localhost:3000
-# Backend: http://localhost:5000
+# Backend: http://localhost:5004
 # ML Engine: http://localhost:8000
 # MongoDB: mongodb://localhost:27017
 ```
@@ -255,7 +257,7 @@ cd frontend && npm install && npm start
 
 3. **Monitor**
    - View logs: `docker-compose logs -f`
-   - Check health: `curl http://localhost:5000/health`
+   - Check health: `curl http://localhost:5004/health`
    - Monitor containers: `docker stats`
 
 4. **Scale**
@@ -308,7 +310,7 @@ cd frontend && npm install && npm start
 
 2. **Access Services**
    - Frontend: http://localhost:3000
-   - API: http://localhost:5000/api
+   - API: http://localhost:5004/api
    - ML Engine: http://localhost:8000
 
 3. **Create Account**

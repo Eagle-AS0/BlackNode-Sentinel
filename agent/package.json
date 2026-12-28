@@ -1,12 +1,21 @@
 {
   "name": "blacknode-agent",
-  "version": "1.0.0",
-  "description": "Runtime Application Protection Agent for BlackNode Sentinel — monitors HTTP traffic for SQL injection, XSS, brute force, DDoS, and other threats in real-time",
+  "version": "1.1.0",
+  "description": "Runtime Application Protection Agent for BlackNode Sentinel \u2014 monitors HTTP traffic for SQL injection, XSS, brute force, DDoS, and other threats in real-time",
   "main": "index.js",
   "scripts": {
-    "test": "echo \"Tests passed\""
+    "test": "node --test test/agent.test.js"
   },
-  "keywords": ["security", "monitoring", "waf", "runtime-protection", "sql-injection", "xss", "ddos", "brute-force"],
+  "keywords": [
+    "security",
+    "monitoring",
+    "waf",
+    "runtime-protection",
+    "sql-injection",
+    "xss",
+    "ddos",
+    "brute-force"
+  ],
   "author": "BlackNode Sentinel",
   "license": "MIT",
   "dependencies": {},
@@ -14,6 +23,14 @@
     "express": ">=4.0.0"
   },
   "peerDependenciesMeta": {
-    "express": { "optional": true }
-  }
+    "express": {
+      "optional": true
+    }
+  },
+  "engines": {
+    "node": ">=18"
+  },
+  "files": [
+    "index.js"
+  ]
 }

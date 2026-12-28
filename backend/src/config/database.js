@@ -1,20 +1,12 @@
 const mongoose = require('mongoose');
 const logger = require('./logger');
+const { isProduction } = require('./env');
 
 const connectDB = async () => {
-  try {
-    const mongoURI = process.env.MONGODB_URI || 'mongodb://localhost:27017/blacknode-sentinel';
-    
-    const connection = await mongoose.connect(mongoURI, {
-      serverSelectionTimeoutMS: 5000,
-    });
-
-    logger.info(`MongoDB connected: ${connection.connection.host}`);
-    return connection;
-  } catch (error) {
-    logger.error(`MongoDB connection error: ${error.message}`);
-    process.exit(1);
-  }
+  const mongoURI = process.env.MONGODB_URI || (isProduction() ? null : 'mongodb://localhost:27017/blacknode-sentinel');
+  if (!mongoURI) throw new Error('MONGODB_URI is required');
+  const connection = await mongoose.connect(mongoURI, { serverSelectionTimeoutMS: 5000 });
+  logger.info(`MongoDB connected: ${connection.connection.host}`);
+  return connection;
 };
-
 module.exports = connectDB;

@@ -1,5 +1,6 @@
 #!/bin/bash
-API="http://localhost:5001"
+# Smoke script (not idempotent: register fails if the user already exists). Prefer test_api.py / backend tests.
+API="${API:-http://localhost:5004}"
 
 echo "=== 1. HEALTH CHECK ==="
 curl -s "$API/health" | python3 -m json.tool
@@ -8,17 +9,17 @@ echo ""
 echo "=== 2. REGISTER ==="
 REG=$(curl -s -X POST "$API/api/auth/register" \
   -H "Content-Type: application/json" \
-  -d '{"username":"testuser2","email":"test2@example.com","password":"test1234","firstName":"Test","lastName":"User"}')
+  -d '{"username":"testuser","email":"test@example.com","password":"E2eTestPass9x","firstName":"Test","lastName":"User"}')
 echo "$REG" | python3 -m json.tool
 echo ""
 
 echo "=== 3. LOGIN ==="
 LOGIN=$(curl -s -X POST "$API/api/auth/login" \
   -H "Content-Type: application/json" \
-  -d '{"email":"test2@example.com","password":"test1234"}')
+  -d '{"email":"test@example.com","password":"E2eTestPass9x"}')
 echo "$LOGIN" | python3 -m json.tool
 
-TOKEN=$(echo "$LOGIN" | python3 -c "import sys,json; print(json.load(sys.stdin)['data']['token'])" 2>/dev/null)
+TOKEN=$(echo "$LOGIN" | python3 -c "import sys,json; print(json.load(sys.stdin)['data']['accessToken'])" 2>/dev/null)
 echo ""
 
 if [ -z "$TOKEN" ]; then

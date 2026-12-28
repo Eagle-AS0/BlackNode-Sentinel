@@ -29,12 +29,16 @@ class ThreatIntelService {
           ...headers,
         },
         timeout: timeoutMs,
-        rejectUnauthorized: false,
       };
 
       const req = client.request(options, (res) => {
         let data = '';
-        res.on('data', (chunk) => { data += chunk; });
+        let bytes = 0;
+        res.on('data', (chunk) => {
+          bytes += chunk.length;
+          if (bytes > 2 * 1024 * 1024) { req.destroy(); reject(new Error('Response too large')); return; }
+          data += chunk;
+        });
         res.on('end', () => {
           if (res.statusCode >= 200 && res.statusCode < 300) {
             try {
@@ -59,7 +63,8 @@ class ThreatIntelService {
       // Use the public NVD API (no key needed, rate limited to ~5 req/30s)
       const now = new Date();
       const startDate = new Date(now.getTime() - 24 * 60 * 60 * 1000); // last 24h
-      const url = `https://services.nvd.nist.gov/rest/json/cves/2.0?resultsPerPage=20&pubStartDate=${startDate.toISOString().split('.')[0]}Z&pubEndDate=${now.toISOString().split('.')[0]}Z`;
+      const apiKeyParam = process.env.NVD_API_KEY ? `&apiKey=${encodeURIComponent(process.env.NVD_API_KEY)}` : '';
+      const url = `https://services.nvd.nist.gov/rest/json/cves/2.0?resultsPerPage=20${apiKeyParam}&pubStartDate=${startDate.toISOString().split('.')[0]}Z&pubEndDate=${now.toISOString().split('.')[0]}Z`;
 
       logger.info('Fetching CVEs from NVD...');
       const data = await this.fetchJSON(url);
@@ -152,7 +157,7 @@ class ThreatIntelService {
       const url = 'https://otx.alienvault.com/api/v1/pulses/subscribed?limit=20';
       logger.info('Fetching OTX threat pulses...');
 
-      const data = await this.fetchJSON(url);
+      const data = await this.fetchJSON(url, process.env.OTX_API_KEY ? { 'X-OTX-API-Key': process.env.OTX_API_KEY } : {});
 
       const pulses = [];
       if (data.results) {
@@ -245,6 +250,7 @@ class ThreatIntelService {
         };
 
         // Cache it
+        if (this.geoCache.size >= 500) this.geoCache.delete(this.geoCache.keys().next().value);
         this.geoCache.set(ip, { data: geoData, fetchedAt: Date.now() });
 
         // Store in MongoDB
@@ -340,6 +346,12 @@ class ThreatIntelService {
     }
   }
 
+  setIo(io) { this.io = io; }
+  // Aliases used by HTTP routes
+  fetchCVEs() { return this.fetchNVD_CVEs(); }
+  fetchPulses() { return this.fetchOTXPulses(); }
+  getGeoIP(ip) { return this.getIPGeolocation(ip); }
+
   stopPolling() {
     if (this.timer) {
       clearInterval(this.timer);
@@ -349,4 +361,6 @@ class ThreatIntelService {
   }
 }
 
-module.exports = ThreatIntelService;
+const threatIntelService = new ThreatIntelService();
+threatIntelService.ThreatIntelService = ThreatIntelService;
+module.exports = threatIntelService;
