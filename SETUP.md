@@ -63,7 +63,7 @@ docker-compose up --build
 
 4. Access the dashboard:
 - Frontend: http://localhost:3000
-- Backend API: http://localhost:5000
+- Backend API: http://localhost:5004
 - ML Engine: http://localhost:8000
 - MongoDB: mongodb://localhost:27017
 

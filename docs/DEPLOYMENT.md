@@ -43,7 +43,7 @@ docker-compose ps
 docker-compose logs -f
 
 # Test health endpoints
-curl http://localhost:5000/health
+curl http://localhost:5004/health
 curl http://localhost:8000/health
 curl http://localhost:3000
 ```
@@ -193,7 +193,7 @@ bash deployment/monitor.sh
 ### Required
 ```env
 # Backend
-BACKEND_PORT=5000
+BACKEND_PORT=5004
 NODE_ENV=production
 JWT_SECRET=your_random_secret_key_min_32_chars
 MONGODB_URI=mongodb://user:pass@host:27017/db
@@ -275,7 +275,7 @@ EOF
 ### Health Checks
 ```bash
 # Backend
-curl http://localhost:5000/health
+curl http://localhost:5004/health
 
 # ML Engine
 curl http://localhost:8000/health

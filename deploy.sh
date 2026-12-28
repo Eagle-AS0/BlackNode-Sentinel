@@ -68,7 +68,7 @@ cat > "$ENV_FILE" << EOF
 
 # ── MongoDB ──────────────────────────────────────────────────
 MONGO_INITDB_ROOT_USERNAME=blacknode_user
-MONGO_INITDB_ROOT_PASSWORD=Dev123!
+MONGO_INITDB_ROOT_PASSWORD=${MONGO_ROOT_PASS}
 MONGO_INITDB_DATABASE=blacknode-sentinel
 MONGO_EXTERNAL_PORT=27017
 
@@ -89,6 +89,8 @@ ENABLE_ML_DETECTION=false
 EOF
 
 success ".env file generated at: $ENV_FILE"
+
+# Optional first-admin seeding happens after health checks below (see ADMIN_SEED marker).
 
 # ── Step 3: Build & Start Services ───────────────────────────
 info "Building and starting Docker services..."
@@ -169,6 +171,16 @@ fi
 
 echo ""
 
+# Optional: seed initial admin only from operator-supplied env credentials
+if [ -n "${ADMIN_PASSWORD:-}" ]; then
+  ADMIN_EMAIL="${ADMIN_EMAIL:-admin@blacknode.io}"
+  info "Seeding initial admin account ${ADMIN_EMAIL}..."
+  curl -s -X POST http://localhost:5004/api/auth/register \
+    -H "Content-Type: application/json" \
+    -d "{\"username\":\"${ADMIN_USERNAME:-admin}\",\"email\":\"${ADMIN_EMAIL}\",\"password\":\"${ADMIN_PASSWORD}\"}" > /dev/null 2>&1 || true
+  success "Initial admin seeded (or already existed)"
+fi
+
 # ── Step 5: Display Access Information ────────────────────────
 echo -e "${CYAN}"
 echo "  ╔═══════════════════════════════════════════════════════╗"
@@ -182,9 +194,8 @@ echo -e "    🔧 Backend API:  ${GREEN}http://localhost:5004${NC}"
 echo -e "    📊 Health Check: ${GREEN}http://localhost:5004/health${NC}"
 echo ""
 
-echo -e "  ${BOLD}Default Credentials:${NC}"
-echo -e "    📧 Email:    ${YELLOW}admin@blacknode.com${NC}"
-echo -e "    🔑 Password: ${YELLOW}Admin123!${NC}"
+echo -e "  ${BOLD}Account:${NC} create the first account at http://localhost:3000/register"
+echo -e "  (or set ADMIN_PASSWORD before running deploy.sh to seed an admin)"
 echo ""
 
 echo -e "  ${BOLD}Service Status:${NC}"

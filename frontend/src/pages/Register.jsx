@@ -1,219 +1,36 @@
-/**
- * BlackNode Sentinel — Register
- * Professional operator registration
- */
-import React, { useState, useEffect, useRef } from 'react';
-import { useNavigate, Link } from 'react-router-dom';
+import React, { useState } from 'react';
+import { Link, useNavigate } from 'react-router-dom';
 import { useAuth } from '../hooks/useAuth';
-import anime from 'animejs/lib/anime.es.js';
-
-const Register = () => {
-  const [username, setUsername] = useState('');
-  const [email, setEmail] = useState('');
-  const [password, setPassword] = useState('');
-  const [confirmPassword, setConfirmPassword] = useState('');
-  const [error, setError] = useState('');
-  const [loading, setLoading] = useState(false);
-  const { register } = useAuth();
-  const navigate = useNavigate();
-  const containerRef = useRef(null);
-  const formRef = useRef(null);
-
-  useEffect(() => {
-    if (containerRef.current) {
-      anime({ targets: containerRef.current, opacity: [0, 1], duration: 500, easing: 'easeOutCubic' });
-    }
-    if (formRef.current) {
-      anime({
-        targets: formRef.current.children,
-        opacity: [0, 1],
-        translateY: [15, 0],
-        duration: 350,
-        delay: anime.stagger(40, { start: 200 }),
-        easing: 'easeOutCubic',
-      });
-    }
-  }, []);
-
-  const handleSubmit = async (e) => {
-    e.preventDefault();
-    setError('');
-
-    if (password !== confirmPassword) {
-      setError('Passwords do not match');
-      return;
-    }
-
-    setLoading(true);
-    const result = await register({ username, email, password });
-    if (!result.success) {
-      setError(result.error || 'Registration failed');
-      setLoading(false);
-      anime({
-        targets: formRef.current,
-        translateX: [0, -6, 6, -4, 4, 0],
-        duration: 400,
-        easing: 'easeInOutCubic',
-      });
-      return;
-    }
-    anime({
-      targets: containerRef.current,
-      opacity: [1, 0],
-      scale: [1, 0.98],
-      duration: 250,
-      easing: 'easeInCubic',
-      complete: () => navigate('/dashboard'),
-    });
+export default function Register() {
+  const { register } = useAuth(); const navigate = useNavigate();
+  const [form, setForm] = useState({ username: '', email: '', password: '', firstName: '', lastName: '' });
+  const [error, setError] = useState(null); const [busy, setBusy] = useState(false);
+  const set = k => e => setForm({ ...form, [k]: e.target.value });
+  const submit = async (e) => {
+    e.preventDefault(); setBusy(true); setError(null);
+    const payload = { ...form };
+    if (!payload.firstName) delete payload.firstName; if (!payload.lastName) delete payload.lastName;
+    const r = await register(payload); setBusy(false);
+    if (r.success) navigate('/dashboard'); else setError(r.error || 'Registration failed');
   };
-
+  const input = { width: '100%', padding: '10px 12px', background: '#0f172a', border: '1px solid #1e293b', borderRadius: 4, color: '#e2e8f0', fontSize: 13, marginTop: 4, boxSizing: 'border-box' };
+  const label = { fontSize: 12, color: '#94a3b8', display: 'block', marginBottom: 12 };
   return (
-    <div style={{
-      minHeight: '100vh',
-      display: 'flex',
-      alignItems: 'center',
-      justifyContent: 'center',
-      background: 'var(--bg-primary)',
-      position: 'relative',
-      overflow: 'hidden',
-    }}>
-      <div style={{
-        position: 'absolute',
-        inset: 0,
-        backgroundImage: `
-          linear-gradient(rgba(0, 230, 118, 0.03) 1px, transparent 1px),
-          linear-gradient(90deg, rgba(0, 230, 118, 0.03) 1px, transparent 1px)
-        `,
-        backgroundSize: '40px 40px',
-      }} />
-
-      <div ref={containerRef} style={{ opacity: 0, position: 'relative', zIndex: 1 }}>
-        <div style={{ textAlign: 'center', marginBottom: 32 }}>
-          <div style={{
-            width: 48, height: 48, borderRadius: 8,
-            border: '1px solid var(--accent-green)',
-            display: 'flex', alignItems: 'center', justifyContent: 'center',
-            margin: '0 auto 16px', background: 'rgba(0, 230, 118, 0.05)',
-          }}>
-            <span style={{
-              fontFamily: "'JetBrains Mono', monospace",
-              fontSize: 20, fontWeight: 700, color: 'var(--accent-green)',
-            }}>B</span>
-          </div>
-          <h1 style={{
-            fontFamily: "'JetBrains Mono', monospace",
-            fontSize: 18, fontWeight: 700, color: 'var(--text-primary)',
-            letterSpacing: 2, textTransform: 'uppercase',
-          }}>
-            <span style={{ color: 'var(--accent-green)' }}>BLACK</span>NODE SENTINEL
-          </h1>
-          <p style={{
-            fontFamily: "'JetBrains Mono', monospace",
-            fontSize: 11, color: 'var(--text-muted)',
-            marginTop: 6, letterSpacing: 1,
-          }}>
-            OPERATOR REGISTRATION
-          </p>
+    <div style={{ minHeight: '100vh', background: '#0a0e17', color: '#e2e8f0', display: 'flex', alignItems: 'center', justifyContent: 'center', fontFamily: 'JetBrains Mono, monospace', padding: 20 }}>
+      <form onSubmit={submit} style={{ width: 420, maxWidth: '100%', background: '#0f172a', border: '1px solid #1e293b', borderRadius: 8, padding: 28 }}>
+        <h1 style={{ fontSize: 20, marginTop: 0 }}>Create your organization</h1>
+        <p style={{ color: '#94a3b8', fontSize: 13 }}>Registering creates your account and a personal organization. Password: at least 12 characters with letters and numbers.</p>
+        {error && <div role="alert" style={{ color: '#fca5a5', fontSize: 13, marginBottom: 10 }}>{error}</div>}
+        <label style={label} htmlFor="username">Username<input id="username" style={input} autoComplete="username" required minLength={3} maxLength={50} value={form.username} onChange={set('username')} /></label>
+        <label style={label} htmlFor="email">Email<input id="email" style={input} type="email" autoComplete="email" required value={form.email} onChange={set('email')} /></label>
+        <label style={label} htmlFor="password">Password<input id="password" style={input} type="password" autoComplete="new-password" required minLength={12} value={form.password} onChange={set('password')} /></label>
+        <div style={{ display: 'flex', gap: 10 }}>
+          <label style={{ ...label, flex: 1 }}>First name<input style={input} autoComplete="given-name" value={form.firstName} onChange={set('firstName')} /></label>
+          <label style={{ ...label, flex: 1 }}>Last name<input style={input} autoComplete="family-name" value={form.lastName} onChange={set('lastName')} /></label>
         </div>
-
-        <div ref={formRef} style={{
-          width: 380,
-          background: 'var(--bg-secondary)',
-          border: '1px solid var(--border-primary)',
-          borderRadius: 6,
-          padding: '28px 28px 24px',
-        }}>
-          <div style={{
-            fontFamily: "'JetBrains Mono', monospace",
-            fontSize: 13, fontWeight: 600,
-            color: 'var(--text-primary)',
-            marginBottom: 20, paddingBottom: 12,
-            borderBottom: '1px solid var(--border-primary)',
-          }}>
-            CREATE OPERATOR ACCOUNT
-          </div>
-
-          <form onSubmit={handleSubmit}>
-            {[
-              { label: 'USERNAME', type: 'text', value: username, setter: setUsername, placeholder: 'operator_handle' },
-              { label: 'EMAIL', type: 'email', value: email, setter: setEmail, placeholder: 'operator@blacknode.io' },
-              { label: 'PASSWORD', type: 'password', value: password, setter: setPassword, placeholder: 'Minimum 6 characters' },
-              { label: 'CONFIRM PASSWORD', type: 'password', value: confirmPassword, setter: setConfirmPassword, placeholder: 'Repeat password' },
-            ].map((field) => (
-              <div key={field.label} style={{ marginBottom: 14 }}>
-                <label style={{
-                  display: 'block', fontFamily: "'JetBrains Mono', monospace",
-                  fontSize: 10, fontWeight: 500, color: 'var(--text-muted)',
-                  textTransform: 'uppercase', letterSpacing: 1, marginBottom: 5,
-                }}>
-                  {field.label}
-                </label>
-                <input
-                  type={field.type}
-                  value={field.value}
-                  onChange={(e) => field.setter(e.target.value)}
-                  className="input-field"
-                  placeholder={field.placeholder}
-                  required
-                />
-              </div>
-            ))}
-
-            {error && (
-              <div style={{
-                padding: '10px 12px',
-                background: 'rgba(255, 23, 68, 0.08)',
-                border: '1px solid rgba(255, 23, 68, 0.2)',
-                borderRadius: 4, marginBottom: 16,
-                fontFamily: "'JetBrains Mono', monospace",
-                fontSize: 11, color: 'var(--accent-red)',
-              }}>
-                {error}
-              </div>
-            )}
-
-            <button
-              type="submit"
-              className="btn-primary"
-              disabled={loading}
-              style={{
-                width: '100%', padding: '10px 0', fontSize: 12,
-                display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 8,
-              }}
-            >
-              {loading ? (
-                <>
-                  <div className="spinner" style={{ width: 14, height: 14, borderWidth: 2 }} />
-                  Creating account...
-                </>
-              ) : (
-                'REGISTER'
-              )}
-            </button>
-          </form>
-
-          <div style={{
-            marginTop: 16, textAlign: 'center',
-            fontFamily: "'JetBrains Mono', monospace",
-            fontSize: 11, color: 'var(--text-muted)',
-          }}>
-            Already registered?{' '}
-            <Link to="/login" style={{ color: 'var(--accent-cyan)', textDecoration: 'none' }}>
-              Login
-            </Link>
-          </div>
-        </div>
-
-        <div style={{
-          textAlign: 'center', marginTop: 24,
-          fontFamily: "'JetBrains Mono', monospace",
-          fontSize: 10, color: 'var(--text-muted)', letterSpacing: 0.5,
-        }}>
-          BLACKNODE SENTINEL // SECURITY OPERATIONS CENTER
-        </div>
-      </div>
+        <button style={{ width: '100%', padding: '10px', background: '#2563eb', border: 'none', borderRadius: 4, color: '#fff', cursor: 'pointer' }} type="submit" disabled={busy}>{busy ? 'Creating…' : 'Create account'}</button>
+        <p style={{ fontSize: 12, marginTop: 16 }}><Link style={{ color: '#93c5fd' }} to="/login">Already have an account? Sign in</Link></p>
+      </form>
     </div>
   );
-};
-
-export default Register;
+}

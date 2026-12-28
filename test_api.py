@@ -3,11 +3,16 @@
 import json
 import urllib.request
 import sys
+import time
 
-API = "http://localhost:5002"
+API = "http://localhost:5004"
 ML_API = "http://localhost:8000"
 passed = 0
 failed = 0
+_SUFFIX = str(int(time.time()))
+USERNAME = f"e2e{_SUFFIX}"
+EMAIL = f"e2e{_SUFFIX}@test.com"
+PASSWORD = "E2eTestPass9x"
 
 def req(method, url, data=None, token=None):
     headers = {"Content-Type": "application/json"}
@@ -43,9 +48,9 @@ check("Status OK", data.get("status") == "OK")
 # 2. Register
 print("\n[2] User Registration")
 data, code = req("POST", f"{API}/api/auth/register", {
-    "username": "e2etest",
-    "email": "e2e@test.com",
-    "password": "test1234",
+    "username": USERNAME,
+    "email": EMAIL,
+    "password": PASSWORD,
     "firstName": "E2E",
     "lastName": "Tester"
 })
@@ -61,8 +66,8 @@ if not token:
 # 3. Login
 print("\n[3] User Login")
 data, code = req("POST", f"{API}/api/auth/login", {
-    "email": "e2e@test.com",
-    "password": "test1234"
+    "email": EMAIL,
+    "password": PASSWORD
 })
 check("Status 200", code == 200)
 check("Success flag", data.get("success") is True)
@@ -78,7 +83,7 @@ data, code = req("GET", f"{API}/api/auth/profile", token=use_token)
 check("Status 200", code == 200)
 check("Success flag", data.get("success") is True)
 user = data.get("data", {})
-check("Has username", user.get("username") == "e2etest")
+check("Has username", user.get("username") == USERNAME)
 check("Has organization", user.get("organization") is not None, f"org: {user.get('organization')}")
 
 # 5. Create Application

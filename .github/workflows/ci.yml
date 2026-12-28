@@ -1,0 +1,80 @@
+name: CI
+on:
+  push:
+    branches: [main]
+  pull_request:
+jobs:
+  backend:
+    runs-on: ubuntu-latest
+    defaults: { run: { working-directory: backend } }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 20, cache: npm, cache-dependency-path: backend/package-lock.json }
+      - run: npm ci
+      - run: npm run lint
+      - run: npm test
+      - run: npm audit --omit=dev --audit-level=critical
+  agent:
+    runs-on: ubuntu-latest
+    defaults: { run: { working-directory: agent } }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 20 }
+      - run: npm test
+  ml-engine:
+    runs-on: ubuntu-latest
+    defaults: { run: { working-directory: ml-engine } }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.11' }
+      - run: pip install -r requirements.txt
+      - run: python -m unittest discover -s tests -v
+  frontend:
+    runs-on: ubuntu-latest
+    defaults: { run: { working-directory: frontend } }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 20, cache: npm, cache-dependency-path: frontend/package-lock.json }
+      - run: npm ci
+      - run: npm run build
+  docker:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker compose config --quiet
+        env:
+          MONGO_INITDB_ROOT_USERNAME: ci_user
+          MONGO_INITDB_ROOT_PASSWORD: ci_password_for_validation_only
+          JWT_SECRET: ci-secret-at-least-32-characters-long-1234
+      - run: docker build -t bn-backend ./backend
+      - run: docker build -t bn-frontend ./frontend
+      - run: docker build -t bn-ml ./ml-engine
+  e2e:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Boot full stack
+        run: |
+          cat > .env <<ENV
+          MONGO_INITDB_ROOT_USERNAME=blacknode_user
+          MONGO_INITDB_ROOT_PASSWORD=ci-e2e-password-123456
+          JWT_SECRET=ci-e2e-secret-at-least-32-characters-1234567890
+          CORS_ORIGIN=http://localhost:3000
+          NODE_ENV=production
+          ENV
+          docker compose up --build -d
+          for i in $(seq 1 30); do curl -sf http://localhost:5004/health && break || sleep 3; done
+          curl -sf http://localhost:5004/health
+      - name: Register, create app, ingest, read back
+        run: |
+          TOKEN=$(curl -sf -X POST http://localhost:5004/api/auth/register -H 'Content-Type: application/json' -d '{"username":"e2eadmin","email":"e2e@blacknode.local","password":"E2eCIpassword99"}' | python3 -c "import sys,json; print(json.load(sys.stdin)['data']['accessToken'])")
+          APP=$(curl -sf -X POST http://localhost:5004/api/applications -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' -d '{"name":"E2E App","url":"https://example.com","environment":"development"}')
+          KEY=$(echo "$APP" | python3 -c "import sys,json; print(json.load(sys.stdin)['data']['agentKey'])")
+          curl -sf -X POST http://localhost:5004/api/monitor/batch -H 'Content-Type: application/json' -d "{\"agentKey\":\"$KEY\",\"requests\":[{\"ip\":\"203.0.113.7\",\"method\":\"GET\",\"url\":\"/x?q=' OR '1'='1\",\"path\":\"/x\",\"query\":{\"q\":\"1' OR '1'='1\"}}]}"
+          EVENTS=$(curl -sf http://localhost:5004/api/events -H "Authorization: Bearer $TOKEN")
+          echo "$EVENTS" | python3 -c "import sys,json; d=json.load(sys.stdin); assert d['pagination']['total']>=1, d; assert d['data'][0]['eventType']=='sql_injection', d"
+          docker compose down -v

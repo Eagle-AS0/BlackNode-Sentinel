@@ -16,10 +16,12 @@ const organizationSchema = new mongoose.Schema(
     description: String,
     logo: String,
     website: String,
-    apiKey: {
+    // Only the SHA-256 hash is stored; plaintext is shown once on generation/rotation.
+    apiKeyHash: {
       type: String,
       unique: true,
       sparse: true,
+      select: false,
     },
     settings: {
       enableRealTimeAlerts: { type: Boolean, default: true },

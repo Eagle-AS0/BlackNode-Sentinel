@@ -3,9 +3,11 @@ const tls = require('tls');
 const http = require('http');
 const https = require('https');
 const { URL } = require('url');
+const { assertHostPublic, assertPublicUrl } = require('../utils/urlSafety');
 
 class NetworkMonitorService {
   async dnsLookup(domain) {
+    try { await assertHostPublic(domain); } catch (e) { return { domain, error: e.message, timestamp: new Date().toISOString() }; }
     try {
       const [aRecords, aaaaRecords, mxRecords, nsRecords, txtRecords] = await Promise.all([
         dns.resolve4(domain).catch(() => []),
@@ -21,8 +23,9 @@ class NetworkMonitorService {
   }
 
   async sslCheck(domain) {
+    try { await assertHostPublic(domain); } catch (e) { return { domain, error: e.message, timestamp: new Date().toISOString() }; }
     return new Promise((resolve) => {
-      const options = { host: domain, port: 443, servername: domain, rejectUnauthorized: false, timeout: 10000 };
+      const options = { host: domain, port: 443, servername: domain, timeout: 10000 };
       try {
         const socket = tls.connect(options, () => {
           const cert = socket.getPeerCertificate();
@@ -54,13 +57,14 @@ class NetworkMonitorService {
   }
 
   async httpCheck(url, timeout = 10000) {
+    try { await assertPublicUrl(url); } catch (e) { return { url, error: e.message, timestamp: new Date().toISOString() }; }
     return new Promise((resolve) => {
       const start = Date.now();
       const client = url.startsWith('https') ? https : http;
       const req = client.get(url, { timeout }, (res) => {
         const duration = Date.now() - start;
         let data = '';
-        res.on('data', chunk => data += chunk.toString().substring(0, 500));
+        res.on('data', chunk => { if (data.length < 10000) data += chunk.toString().substring(0, 10000 - data.length); });
         res.on('end', () => {
           const server = res.headers['server'] || '';
           const poweredBy = res.headers['x-powered-by'] || '';
@@ -80,7 +84,10 @@ class NetworkMonitorService {
     });
   }
 
-  async portScan(host, ports = [21,22,25,53,80,443,3306,5432,8080,8443]) {
+  async portScan(host, ports = [80,443]) {
+    await assertHostPublic(host);
+    const ALLOWED = [80,443,8080,8443];
+    ports = (ports || []).filter(p => ALLOWED.includes(p)).slice(0, 4);
     const net = require('net');
     const results = [];
     const scanPort = (port) => new Promise((resolve) => {

@@ -1,41 +1,18 @@
 const express = require('express');
 const router = express.Router();
 const threatIntel = require('../services/threatIntelService');
+const { authMiddleware } = require('../middleware/auth');
+const { AppError } = require('../utils/errors');
 
-router.get('/cves', async (req, res) => {
+router.use(authMiddleware);
+router.get('/cves', async (req, res, next) => { try { res.json({ success: true, data: await threatIntel.fetchCVEs() }); } catch (e) { next(e); } });
+router.get('/pulses', async (req, res, next) => { try { res.json({ success: true, data: await threatIntel.fetchPulses() }); } catch (e) { next(e); } });
+router.get('/geo/:ip', async (req, res, next) => {
   try {
-    const cves = await threatIntel.fetchCVEs();
-    res.json({ success: true, data: cves });
-  } catch (err) {
-    res.status(500).json({ success: false, message: err.message });
-  }
+    const ip = req.params.ip;
+    if (!/^[0-9a-fA-F.:]+$/.test(ip)) throw new AppError('Invalid IP address', 400);
+    res.json({ success: true, data: await threatIntel.getGeoIP(ip) });
+  } catch (e) { next(e); }
 });
-
-router.get('/pulses', async (req, res) => {
-  try {
-    const pulses = await threatIntel.fetchPulses();
-    res.json({ success: true, data: pulses });
-  } catch (err) {
-    res.status(500).json({ success: false, message: err.message });
-  }
-});
-
-router.get('/geo/:ip', async (req, res) => {
-  try {
-    const geo = await threatIntel.getGeoIP(req.params.ip);
-    res.json({ success: true, data: geo });
-  } catch (err) {
-    res.status(500).json({ success: false, message: err.message });
-  }
-});
-
-router.get('/feed', async (req, res) => {
-  try {
-    const feed = await threatIntel.getCombinedFeed();
-    res.json({ success: true, data: feed });
-  } catch (err) {
-    res.status(500).json({ success: false, message: err.message });
-  }
-});
-
+router.get('/feed', async (req, res, next) => { try { res.json({ success: true, data: await threatIntel.getCombinedFeed() }); } catch (e) { next(e); } });
 module.exports = router;

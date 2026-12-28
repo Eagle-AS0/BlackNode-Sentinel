@@ -12,11 +12,15 @@ const applicationSchema = new mongoose.Schema(
       ref: 'Organization',
       required: true,
     },
-    agentKey: {
+    // Only the SHA-256 hash of the agent key is stored; plaintext is returned once at
+    // creation/rotation. Deployments must rotate keys issued before this change.
+    agentKeyHash: {
       type: String,
       unique: true,
       required: true,
+      select: false,
     },
+    lastSeenAt: { type: Date, default: null },
     description: String,
     url: String,
     language: {

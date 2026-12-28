@@ -1,191 +1,98 @@
 # BlackNode Sentinel
 
-[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
-[![Security: RASP](https://img.shields.io/badge/Security-RASP-blue.svg)](https://github.com/Eagle-AS0/BlackNode-Sentinel)
-[![Docker](https://img.shields.io/badge/Docker-Ready-2496ED.svg?logo=docker)](https://www.docker.com/)
-[![Node.js](https://img.shields.io/badge/Node.js-20+-339933.svg?logo=node.js)](https://nodejs.org/)
-[![Python](https://img.shields.io/badge/Python-3.10+-3776AB.svg?logo=python)](https://python.org/)
-[![MongoDB](https://img.shields.io/badge/MongoDB-7-47A248.svg?logo=mongodb)](https://mongodb.com/)
+[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 
-**Runtime Application Security Operations Center**
+Runtime Application Self-Protection (RASP) platform: a Node.js agent that inspects
+requests *before* your handler runs, a multi-tenant backend that stores and analyzes
+detections, an optional ML/rule scoring service, and a real-time SOC dashboard.
 
-Monitor, detect, and block cyber threats across your web applications in real-time.
+> Security model first: organization-scoped data everywhere, DB-loaded authorization,
+> hashed agent keys, rotating refresh sessions, SSRF-guarded scanning. See
+> `docs/SECURITY_ASSESSMENT.md` for the full assessment and residual risks.
 
----
-
-## Quick Start
+## Quick start (Docker)
 
 ```bash
 git clone https://github.com/Eagle-AS0/BlackNode-Sentinel.git
 cd BlackNode-Sentinel
 cp .env.example .env
-docker-compose up --build -d
+# Generate real secrets (required — Compose/backend refuse placeholder values):
+#   MONGO_INITDB_ROOT_PASSWORD: openssl rand -base64 24
+#   JWT_SECRET:                 openssl rand -base64 48
+$EDITOR .env
+docker compose up --build -d
 ```
 
-Opens at **http://localhost:3000**
+Open http://localhost:3000 and **register the first account in the UI** — there is
+intentionally no default account. (For scripted seeding set `ADMIN_PASSWORD` and run
+`./deploy.sh`; see `docs/DEPLOYMENT.md`.)
 
-**Login:**
-- Email: `admin@blacknode.io`
-- Password: `BlackNode2025!`
-
----
-
-## Screenshots
-
-### Dashboard
-![Dashboard](screenshots/Dashnord.png)
-
-### Applications
-![Applications](screenshots/application.png)
-
-### Events
-![Events](screenshots/event.png)
-
-### Threat Intelligence
-![Threat Intelligence](screenshots/threat.png)
-
-### Network
-![Network](screenshots/network.png)
-
-### Settings
-![Settings](screenshots/setting.png)
-
----
-
-## What It Does
-
-BlackNode Sentinel is a RASP (Runtime Application Protection) platform. It watches all HTTP traffic to your web applications and detects attacks in real-time.
-
-### Pages
-
-| Page | What It Shows |
-|------|--------------|
-| **Dashboard** | Threat overview — severity charts, attack vectors, recent events |
-| **Applications** | Monitored enterprise apps with agent install + add new app |
-| **Events** | Security events with forensic detail — payloads, IPs, ML scores |
-| **Threat Intel** | CVEs + OTX threat feeds — add new CVE or pulse from the UI |
-| **Network** | Infrastructure nodes with CPU, memory, throughput, uptime |
-| **Settings** | Detection engine toggles, OTX config, alert email, API keys, logout |
-
-### Monitored Companies
-
-1. Google Cloud Platform
-2. Facebook Messenger API
-3. Amazon AWS Console
-4. Netflix Streaming CDN
-5. Microsoft Azure Portal
-6. Stripe Payment Gateway
-7. Uber Ride API
-8. Twitter/X API Gateway
-9. Shopify Commerce Engine
-10. Cloudflare Edge Network
-
-### Attack Types Detected
-
-- SQL Injection (7 events)
-- Cross-Site Scripting (5 events)
-- Brute Force (5 events)
-- DDoS (5 events)
-- Command Injection (3 events)
-- Path Traversal (3 events)
-- Malware (2 events)
-- Anomaly (5 events)
-- Port Scan (2 events)
-
----
-
-## How To Use In Production
-
-### 1. Install the agent in your app
-
-```bash
-npm install blacknode-agent
-```
-
-### 2. Add to your Express/Node.js server
-
-```javascript
-const BlackNodeAgent = require('blacknode-agent');
-
-const agent = new BlackNodeAgent({
-  serverUrl: 'http://your-sentinel-server:5004',
-  agentKey: 'your-agent-key-from-dashboard',
-  appUrl: 'https://your-app.com',
-});
-
-app.use(agent.middleware());
-```
-
-### 3. Open the dashboard
-
-Navigate to the Applications page, click "Install Agent", and copy the code.
-
----
+Optional ML service: `docker compose --profile ml up --build -d`
 
 ## Architecture
 
 ```
-                    +-----------------+
-                    |   Dashboard     |
-                    |  (React SPA)    |
-                    +--------+--------+
-                             |
-                    +--------v--------+
-[Your App] --agent--> | BlackNode      | --> [MongoDB]
-   |                  | Backend (API)  |       |
-   |                  | Port 5004      |   [Events]
-   |                  +--------+-------+   [Apps]
-   |                           |
-   |                  +--------v--------+
-   +-- HTTP traffic->| blacknode-agent |
-                     | (npm middleware) |
-                     +-----------------+
+Protected app ──agent (pre-handler block decision)──► app handler
+     └─batched telemetry──► POST /api/monitor/batch ─► detection ─► MongoDB ─► Socket.IO (org-scoped) ─► Dashboard
+Backend (Express, port 5004) ──► optional ML engine (port 8000, profile `ml`)
+Frontend (React SPA via nginx :3000, proxies /api and /socket.io)
 ```
 
-- **Agent** (`blacknode-agent`) — Express middleware that intercepts and inspects all HTTP requests in real-time. Detects SQLi, XSS, brute force, command injection, path traversal, and DDoS patterns.
-- **Backend** — Node.js/Express API with threat detection engine, event logging, ML-based scoring via Python FastAPI engine, and Socket.IO for live updates.
-- **Frontend** — React SPA with dark cybersecurity theme, Recharts visualizations, and real-time event streaming.
-- **MongoDB** — Stores security events, application registry, CVE data, and OTX threat intelligence feeds.
-- **ML Engine** — Python/FastAPI service for anomaly detection and risk scoring of incoming traffic patterns.
+See `docs/SYSTEM_ARCHITECTURE.md`.
 
----
+## Agent integration
+
+```bash
+npm install blacknode-agent   # local alternative: npm install ./agent
+```
+
+```javascript
+const express = require('express');
+const BlackNodeAgent = require('blacknode-agent');
+
+const app = express();
+app.use(express.json()); // register BEFORE the agent so bodies can be inspected
+
+const agent = new BlackNodeAgent({
+  serverUrl: 'https://sentinel.example.com/api', // backend base; agent posts to /api/monitor/batch
+  agentKey: 'bn_...',                              // from Applications page (shown once) or rotate
+  appUrl: 'https://your-app.com',
+  mode: 'block',                                   // 'block' (default) or 'monitor' (log only)
+});
+app.use(agent.middleware());
+```
+
+Blocking happens before your routes run; telemetry is batched with bounded queue +
+retry/backoff and secret-looking fields are redacted before sending. Details:
+`agent/README.md`, `docs/RASP_AGENT.md`.
 
 ## Development
 
 ```bash
-# Frontend only (hot reload)
-cd frontend && npm install && npm start
-
-# Backend only
-cd backend && npm install && npm run dev
-
-# Full stack with Docker
-docker-compose up --build -d
+cd backend && npm ci && npm test        # node --test (unit + integration, stubbed DB)
+cd agent && npm test
+cd ml-engine && pip install -r requirements.txt && python -m unittest discover -s tests
+cd frontend && npm ci && npm start      # CRA dev server; set REACT_APP_API_URL if needed
 ```
 
----
+CI (`.github/workflows/ci.yml`) runs lint, backend/agent/ML tests, frontend build,
+Docker builds, and a full-stack-smoke job on GitHub runners.
 
-## Tech Stack
+## Documentation
 
-- **Frontend:** React, Vite, anime.js, Recharts
-- **Backend:** Node.js, Express, Mongoose, Socket.IO
-- **Database:** MongoDB 7
-- **Deployment:** Docker Compose, Nginx
-- **Theme:** Professional cybersecurity dark UI
+- `docs/MASTER_PROJECT_AUDIT.md` — verified findings tracker
+- `docs/SYSTEM_ARCHITECTURE.md`, `docs/API.md`, `docs/DATABASE.md`
+- `docs/SECURITY_ASSESSMENT.md`, `docs/RASP_AGENT.md`, `docs/ML_ENGINE.md`
+- `docs/DEPLOYMENT.md`, `docs/TESTING_STRATEGY.md`, `docs/TROUBLESHOOTING.md`
+- `docs/FINAL_ENGINEERING_REPORT.md`, `CHANGELOG.md`
 
----
+## Known limitations
 
-## Contributing
-
-Contributions are welcome! Please read [CONTRIBUTING.md](CONTRIBUTING.md) before submitting a PR.
-
-1. Fork the repository
-2. Create your feature branch (`git checkout -b feat/my-feature`)
-3. Commit your changes (`git commit -m 'feat: add my feature'`)
-4. Push to the branch (`git push origin feat/my-feature`)
-5. Open a Pull Request
-
----
+- No trained ML model is shipped; the inference service is a transparent weighted-rule baseline (see `docs/ML_ENGINE.md`).
+- Password-reset *email delivery* needs SMTP env config in production (tokens are generated/hashed regardless).
+- Rate limiters/counters are in-process (single-instance); multi-replica deployments need Redis.
+- Scans run in-process with per-request timeouts; a durable job queue is the documented next step.
+- PDF report export is not implemented; CSV export is.
 
 ## License
 

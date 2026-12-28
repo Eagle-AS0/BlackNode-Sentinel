@@ -26,6 +26,7 @@ const express = require('express');
 const BlackNodeAgent = require('blacknode-agent');
 
 const app = express();
+app.use(express.json()); // BEFORE the agent, so request bodies can be inspected
 
 const agent = new BlackNodeAgent({
   serverUrl: 'https://your-sentinel-server.com/api',
@@ -52,7 +53,10 @@ app.listen(3000);
 | `timeout` | `5000` | Timeout for sending events (ms) |
 | `batchSize` | `20` | Batch size before flushing to server |
 | `flushInterval` | `10000` | Max time between flushes (ms) |
-| `blockThreshold` | `0.7` | ML score threshold for auto-blocking |
+| `blockThreshold` | `0.7` | Local score threshold for auto-blocking |
+| `mode` | `'block'` | `'monitor'` = log/observe only, never block |
+| `maxQueue` | `1000` | Bounded telemetry queue (oldest dropped + counted) |
+| `maxRetries` | `5` | Flush retries with exponential backoff before dropping (logged) |
 | `enabled` | `true` | Enable/disable monitoring |
 
 ## Environment Variables
@@ -85,11 +89,10 @@ if (result && result.score > 0.7) {
 ## How It Works
 
 1. Every HTTP request passes through the middleware
-2. Request data is analyzed locally for instant threat detection
-3. High-scoring threats (≥0.7) are auto-blocked (403)
-4. All request data is batched and sent to BlackNode Sentinel server
-5. BlackNode stores events, updates dashboard in real-time
-6. Dashboard shows live threat stats, severity breakdown, recent events
+2. Request data is analyzed locally BEFORE your handler runs (your routes are not invoked for blocked requests)
+3. High-scoring threats (≥0.7) are auto-blocked (403) in `block` mode, or only logged in `monitor` mode
+4. Request data (with secret-looking fields redacted) is batched and sent with retry/backoff; failures are logged and counted via `agent.getStats()`
+5. BlackNode stores events and pushes them to org-scoped dashboards over authenticated Socket.IO
 
 ## License
 

@@ -7,7 +7,9 @@
 
 const http = require('http');
 
-const DASHBOARD_URL = 'http://localhost:5004';
+const DASHBOARD_URL = process.env.DASHBOARD_URL || 'http://localhost:5004';
+const DEMO_EMAIL = process.env.DEMO_ADMIN_EMAIL;
+const DEMO_PASSWORD = process.env.DEMO_ADMIN_PASSWORD;
 
 async function apiPost(path, data, token) {
   return new Promise((resolve, reject) => {
@@ -121,7 +123,8 @@ async function main() {
 
   // Login
   console.log('[1/4] Authenticating...');
-  const loginRes = await apiPost('/api/auth/login', { email: 'test@test.com', password: 'Test123!' });
+  if (!DEMO_EMAIL || !DEMO_PASSWORD) { console.error('Set DEMO_ADMIN_EMAIL and DEMO_ADMIN_PASSWORD to an existing account (register via the UI first).'); process.exit(1); }
+  const loginRes = await apiPost('/api/auth/login', { email: DEMO_EMAIL, password: DEMO_PASSWORD });
   const token = loginRes.data?.token;
   if (!token) {
     console.error('ERROR: Login failed. Ensure backend is running on port 5004.');
@@ -158,7 +161,6 @@ async function main() {
         payload: attack.payload,
         description: attack.description,
         blocked: attack.blocked,
-        mlScore: 0.7 + Math.random() * 0.3,
       }, token);
       sent++;
       const sev = attack.severity.toUpperCase().padEnd(8);
@@ -178,8 +180,7 @@ async function main() {
   console.log('='.repeat(60));
   console.log('');
   console.log('  Open http://localhost:3000 and login:');
-  console.log('  Email: test@test.com');
-  console.log('  Password: Test123!');
+  console.log('  Email: ' + DEMO_EMAIL);
   console.log('');
   console.log('  Monitored Companies (' + applications.length + '):');
   applications.forEach((a, i) => console.log('    ' + (i + 1) + '. ' + a.name));

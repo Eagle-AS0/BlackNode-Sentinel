@@ -50,16 +50,18 @@ for i in {1..30}; do
     sleep 2
 done
 
-# Register user and seed data
-echo "[4/4] Setting up demo data..."
-
-# Register user
-curl -s -X POST http://localhost:5004/api/auth/register \
-  -H "Content-Type: application/json" \
-  -d '{"username":"admin","email":"admin@blacknode.io","password":"BlackNode2025!"}' > /dev/null 2>&1 || true
-
-# Seed demo data
-cd demo-app 2>/dev/null && node server.js 2>&1 | head -20 && cd .. 2>/dev/null || true
+# Optional: seed an initial admin ONLY when the operator supplies credentials via env.
+# There is intentionally no default account.
+echo "[4/4] Account setup..."
+if [ -n "${ADMIN_PASSWORD:-}" ]; then
+  ADMIN_EMAIL="${ADMIN_EMAIL:-admin@blacknode.io}"
+  curl -s -X POST http://localhost:5004/api/auth/register \
+    -H "Content-Type: application/json" \
+    -d "{\"username\":\"${ADMIN_USERNAME:-admin}\",\"email\":\"${ADMIN_EMAIL}\",\"password\":\"${ADMIN_PASSWORD}\"}" > /dev/null 2>&1 || true
+  echo "  Seeded admin account: ${ADMIN_EMAIL}"
+else
+  echo "  No ADMIN_PASSWORD set: create your account at http://localhost:3000/register"
+fi
 
 echo ""
 echo "========================================"
@@ -67,16 +69,15 @@ echo "  READY"
 echo "========================================"
 echo ""
 echo "  Open:  http://localhost:3000"
-echo "  Login: admin@blacknode.io"
-echo "  Pass:  BlackNode2025!"
+echo "  Register your first account in the UI (no default credentials)."
 echo ""
 echo "  Pages:"
-echo "    Dashboard    — Threat overview"
-echo "    Applications — 10 monitored companies"
-echo "    Events       — 38 security events"
-echo "    Threat Intel — 15 CVEs + 10 OTX feeds"
-echo "    Network      — 10 infrastructure nodes"
-echo "    Settings     — Security configuration"
+echo "    Dashboard    — Live overview of your events"
+echo "    Applications — Register apps and rotate agent keys"
+echo "    Events       — Detections from your agents"
+echo "    Threat Intel — Cached NVD/OTX feed data"
+echo "    Network      — Checks for your own applications"
+echo "    Reports      — Summary + CSV export"
 echo ""
 echo "========================================"
 echo ""
